@@ -2,7 +2,8 @@
 
 Android backend for GPUI (Android 11 and later). Added by the Neuron fork; the rest of this
 repository only changed where it lists its platforms, and in `gpui_renderer_wgpu/src/system_fonts.rs`
-(Android's fonts), `gpui/src/text_system.rs` (Roboto as a fallback) and `gpui/src/gpui.rs` (its queue).
+(Android's fonts), `gpui/src/text_system.rs` (Roboto as a fallback), `gpui/src/gpui.rs` (its queue) and, for touch,
+`gpui/src/window.rs`, `gpui/src/gestures.rs`, `gpui/src/elements/div.rs` and `gpui/src/elements/list.rs`.
 
 ## An application
 
