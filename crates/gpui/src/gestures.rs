@@ -840,16 +840,17 @@ impl TouchGestureRecognizer {
                         count: tap_count,
                     });
                     recognized.push(RecognizedTouchGesture::Tap {
+                        // Where the finger landed: it rolls a little as it lifts.
                         down: MouseDownEvent {
                             button: MouseButton::Left,
-                            position: event.position,
+                            position: touch.start_position,
                             modifiers: Modifiers::default(),
                             click_count: tap_count,
                             first_mouse: false,
                         },
                         up: MouseUpEvent {
                             button: MouseButton::Left,
-                            position: event.position,
+                            position: touch.start_position,
                             modifiers: Modifiers::default(),
                             click_count: tap_count,
                         },
@@ -1064,6 +1065,10 @@ impl TouchGestureRecognizer {
 
     pub(crate) fn has_momentum(&self) -> bool {
         self.momentum.is_some()
+    }
+
+    pub(crate) fn stop_momentum(&mut self) {
+        self.momentum = None;
     }
 
     /// Advances post-fling momentum by one frame, returning the scroll step to dispatch. It is
@@ -1499,7 +1504,7 @@ mod tests {
             panic!("expected tap, got {recognized:?}");
         };
         assert_eq!(down.click_count, 1);
-        assert_eq!(down.position, point(px(12.), px(11.)));
+        assert_eq!(down.position, point(px(10.), px(10.)));
         assert_eq!(up.click_count, 1);
     }
 

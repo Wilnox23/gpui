@@ -3735,8 +3735,20 @@ impl Interactivity {
             let line_height = window.line_height();
             let hitbox = hitbox.clone();
             let current_view = window.current_view();
+            let tracked_scroll_handle = self.tracked_scroll_handle.clone();
             window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
                 if phase == DispatchPhase::Bubble && hitbox.should_handle_scroll(window) {
+                    let touch = event.source == crate::ScrollSource::Touch;
+                    // A finger moves one container, the innermost that can still move.
+                    if touch && window.touch_scroll_used {
+                        return;
+                    }
+                    // It never moves a container along the other axis, unlike a wheel.
+                    let restrict_scroll_to_axis = restrict_scroll_to_axis || touch;
+                    let scroll_max = tracked_scroll_handle
+                        .as_ref()
+                        .filter(|_| touch)
+                        .map(|handle| handle.max_offset());
                     let mut scroll_offset = scroll_offset.borrow_mut();
                     let old_scroll_offset = *scroll_offset;
                     let mut delta = event.delta.pixel_delta(line_height);
@@ -3777,7 +3789,14 @@ impl Interactivity {
                     }
                     scroll_offset.y += delta_y;
                     scroll_offset.x += delta_x;
+                    if let Some(scroll_max) = scroll_max {
+                        scroll_offset.x = scroll_offset.x.clamp(-scroll_max.x, px(0.));
+                        scroll_offset.y = scroll_offset.y.clamp(-scroll_max.y, px(0.));
+                    }
                     if *scroll_offset != old_scroll_offset {
+                        if touch {
+                            window.touch_scrolled(hitbox.bounds);
+                        }
                         cx.notify(current_view);
                     }
                 }
@@ -6099,6 +6118,69 @@ mod tests {
             1,
             "a touch tap outside the element should use mouse-down-out listeners"
         );
+    }
+
+    #[crate::test]
+    fn a_finger_pans_one_axis_and_taps_what_it_covers(cx: &mut TestAppContext) {
+        struct Page(ScrollHandle, Rc<Cell<usize>>);
+        impl Render for Page {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let taps = self.1.clone();
+                div()
+                    .id("page")
+                    .size(px(100.))
+                    .overflow_y_scroll()
+                    .track_scroll(&self.0)
+                    .child(
+                        div()
+                            .id("button")
+                            .size(px(20.))
+                            .cursor_pointer()
+                            .on_click(move |_, _, _| taps.set(taps.get() + 1)),
+                    )
+                    .child(div().h(px(280.)))
+            }
+        }
+        let (scroll, taps) = (ScrollHandle::new(), Rc::new(Cell::new(0)));
+        let window = cx.add_window({
+            let (scroll, taps) = (scroll.clone(), taps.clone());
+            move |_, _| Page(scroll, taps)
+        });
+        let touch = |id: u64, path: &[(f32, f32)], cx: &mut TestAppContext| {
+            cx.update_window(window.into(), |_, window, cx| {
+                window.draw(cx).clear(cx);
+                let last = path.len() - 1;
+                for (ix, (x, y)) in path.iter().enumerate() {
+                    let phase = match ix {
+                        0 => TouchPhase::Started,
+                        _ if ix == last => TouchPhase::Ended,
+                        _ => TouchPhase::Moved,
+                    };
+                    let event = TouchEvent {
+                        id: TouchId(id),
+                        phase,
+                        position: point(px(*x), px(*y)),
+                        predicted_position: None,
+                        force: None,
+                    };
+                    window.dispatch_event(event.to_platform_input(), cx);
+                }
+            })
+            .unwrap();
+        };
+
+        touch(1, &[(26., 10.), (26., 10.)], cx);
+        assert_eq!(taps.get(), 1, "a tap just beside a button presses it");
+        touch(2, &[(60., 60.), (60., 60.)], cx);
+        assert_eq!(taps.get(), 1, "a tap far from it does not");
+        touch(3, &[(90., 50.), (40., 52.), (40., 52.)], cx);
+        assert_eq!(
+            scroll.offset().y,
+            px(0.),
+            "a sideways pan is not a vertical one"
+        );
+        touch(4, &[(50., 90.), (50., 60.), (50., 60.)], cx);
+        assert!(scroll.offset().y <= px(-30.));
     }
 
     #[crate::test]

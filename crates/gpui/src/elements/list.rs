@@ -1610,6 +1610,11 @@ impl Element for List {
         let mut accumulated_scroll_delta = ScrollDelta::default();
         window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
             if phase == DispatchPhase::Bubble && hitbox_id.should_handle_scroll(window) {
+                let touch = event.source == crate::ScrollSource::Touch;
+                if touch && window.touch_scroll_used {
+                    return;
+                }
+                let scroll_top_before = list_state.logical_scroll_top();
                 accumulated_scroll_delta = accumulated_scroll_delta.coalesce(event.delta);
                 let pixel_delta = accumulated_scroll_delta.pixel_delta(px(20.));
                 list_state.0.borrow_mut().scroll(
@@ -1619,7 +1624,10 @@ impl Element for List {
                     current_view,
                     window,
                     cx,
-                )
+                );
+                if touch && list_state.logical_scroll_top() != scroll_top_before {
+                    window.touch_scrolled(bounds);
+                }
             }
         });
 

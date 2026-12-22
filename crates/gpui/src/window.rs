@@ -1970,6 +1970,10 @@ pub struct Window {
     pending_present: Option<profiler::PendingPresent>,
     last_input_modality: InputModality,
     touch_gestures: TouchGestureRecognizer,
+    /// Whether a container moved with the touch pan being dispatched.
+    pub(crate) touch_scroll_used: bool,
+    /// The bounds of the container the last touch pan moved.
+    touch_scroll_area: Bounds<Pixels>,
     /// Touchpad momentum, on a platform that leaves it to gpui.
     scroll_coast: Option<ScrollCoast>,
     touch_prediction_enabled: bool,
@@ -3236,6 +3240,8 @@ impl Window {
             pending_present: None,
             last_input_modality: InputModality::Mouse,
             touch_gestures: TouchGestureRecognizer::new(gesture_tuning),
+            touch_scroll_used: false,
+            touch_scroll_area: Bounds::default(),
             scroll_coast: cx.platform.coasts_scrolls().then(ScrollCoast::new),
             touch_prediction_enabled: true,
             long_press_timer: None,
@@ -8995,6 +9001,18 @@ impl Window {
         if !self.touch_prediction_enabled {
             event.predicted_position = None;
         }
+        // A finger on the container a fling moves catches it; one put elsewhere, on a button of a
+        // bar for instance, is a touch like any other.
+        if event.phase == crate::TouchPhase::Started && self.touch_gestures.has_momentum() {
+            let frame = &self.rendered_frame;
+            let hit_test = frame.hit_test(event.position);
+            let on_container = frame.hitboxes.iter().any(|hitbox| {
+                hitbox.bounds == self.touch_scroll_area && hit_test.ids.contains(&hitbox.id)
+            });
+            if !on_container {
+                self.touch_gestures.stop_momentum();
+            }
+        }
         let recognized_gestures = self.touch_gestures.handle_event(&event);
         if event.phase == crate::TouchPhase::Started
             && let Some(touch_drag) = self.touch_gestures.offer_touch_drag(event.id)
@@ -9034,9 +9052,18 @@ impl Window {
             RecognizedTouchGesture::Scroll(scroll_wheel) => {
                 self.mouse_position = scroll_wheel.position;
                 cx.propagate_event = true;
+                self.touch_scroll_used = false;
                 self.dispatch_mouse_event(&scroll_wheel, cx);
+                // At the end of its container a fling stops, or it would swallow the next tap.
+                let still = scroll_wheel.delta.pixel_delta(px(1.)) == Point::default();
+                if !still && !self.touch_scroll_used && cx.propagate_event {
+                    self.touch_gestures.stop_momentum();
+                }
             }
-            RecognizedTouchGesture::Tap { down, up } => {
+            RecognizedTouchGesture::Tap { mut down, mut up } => {
+                let position = self.nearest_tap_target(up.position);
+                down.position = position;
+                up.position = position;
                 self.mouse_position = up.position;
                 cx.propagate_event = true;
                 self.dispatch_mouse_event(&down, cx);
@@ -9080,6 +9107,41 @@ impl Window {
                 }
             }
         }
+    }
+
+    /// The container at `bounds` moved with the touch pan being dispatched.
+    pub(crate) fn touch_scrolled(&mut self, bounds: Bounds<Pixels>) {
+        self.touch_scroll_used = true;
+        self.touch_scroll_area = bounds;
+    }
+
+    /// Where a tap at `position` lands: there, or on the closest clickable element (one that
+    /// shows a hand or a text cursor) that a fingertip put down there also covers.
+    fn nearest_tap_target(&self, position: Point<Pixels>) -> Point<Pixels> {
+        let frame = &self.rendered_frame;
+        let clickable = |at: Point<Pixels>| {
+            let hit_test = frame.hit_test(at);
+            let hovered = &hit_test.ids[..hit_test.hover_hitbox_count];
+            frame.cursor_styles.iter().any(|request| {
+                matches!(
+                    request.style,
+                    CursorStyle::PointingHand | CursorStyle::IBeam
+                ) && request.hitbox_id.is_some_and(|id| hovered.contains(&id))
+            })
+        };
+        if clickable(position) {
+            return position;
+        }
+        for radius in [4., 8., 12.] {
+            for step in 0..8 {
+                let angle = step as f32 * std::f32::consts::FRAC_PI_4;
+                let at = position + point(px(radius * angle.cos()), px(radius * angle.sin()));
+                if clickable(at) {
+                    return at;
+                }
+            }
+        }
+        position
     }
 
     fn schedule_long_press_timer(&mut self, cx: &mut App) {
