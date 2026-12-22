@@ -352,6 +352,29 @@ extern "system" fn Java_dev_gpui_android_GpuiView_nativeKey(
     used.into()
 }
 
+/// An image from the keyboard or the clipboard, already copied to `path`: pasted like any other content, so that the
+/// focused field decides what to do with it.
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_gpui_android_GpuiView_nativePasteFile(
+    mut env: JNIEnv,
+    _class: JClass,
+    path: JString,
+) {
+    const KEYCODE_V: jint = 50;
+    const META_CTRL_ON: jint = 0x1000;
+    let shared = Shared::get();
+    let Some((window, paste)) = shared
+        .window()
+        .zip(keys::keystroke(KEYCODE_V, 0, META_CTRL_ON))
+    else {
+        return;
+    };
+    let path = PathBuf::from(string(&mut env, &path));
+    shared.pasted.replace(Some(path));
+    window.key(true, paste, false);
+    shared.pasted.take();
+}
+
 /// Android's back button or gesture, as a key named `back`. Returns whether the app used it.
 #[unsafe(no_mangle)]
 extern "system" fn Java_dev_gpui_android_GpuiActivity_nativeBack(

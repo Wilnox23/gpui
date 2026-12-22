@@ -1,11 +1,16 @@
 package dev.gpui.android;
 
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.graphics.Insets;
+import android.net.Uri;
 import android.os.Build;
+import android.os.Bundle;
 import android.text.InputType;
 import android.text.Selection;
 import android.text.SpannableStringBuilder;
+import android.util.Log;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.RoundedCorner;
@@ -19,13 +24,24 @@ import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.ExtractedText;
 import android.view.inputmethod.ExtractedTextRequest;
 import android.view.inputmethod.InputConnection;
+import android.view.inputmethod.InputContentInfo;
 import android.view.inputmethod.InputMethodManager;
+import java.io.File;
+import java.io.IOException;
 import java.util.Arrays;
 import java.util.List;
 
 /** The surface GPUI draws on, and the source of its touch, key and keyboard input. */
 final class GpuiView extends SurfaceView implements SurfaceHolder.Callback {
     private static final int KEY_ENTER = KeyEvent.KEYCODE_ENTER;
+
+    /** The largest image taken from the keyboard or the clipboard. */
+    private static final long MAX_PASTED_BYTES = 50L * 1024 * 1024;
+
+    /** Some keyboards only offer their images when each type is named. */
+    private static final String[] IMAGES = {
+        "image/*", "image/png", "image/jpeg", "image/webp", "image/gif"
+    };
 
     /** A copy of the focused text field, for Android's stock input connection to work on. */
     private final SpannableStringBuilder editable = new SpannableStringBuilder();
@@ -51,6 +67,8 @@ final class GpuiView extends SurfaceView implements SurfaceHolder.Callback {
             String text, int selStart, int selEnd, int composingStart, int composingEnd);
 
     static native String nativeInputState(int[] state);
+
+    static native void nativePasteFile(String path);
 
     GpuiView(Context context) {
         super(context);
@@ -307,6 +325,7 @@ final class GpuiView extends SurfaceView implements SurfaceHolder.Callback {
         info.initialSelStart = Selection.getSelectionStart(editable);
         info.initialSelEnd = Selection.getSelectionEnd(editable);
         info.setInitialSurroundingText(editable);
+        info.contentMimeTypes = IMAGES;
         return new Connection();
     }
 
@@ -327,6 +346,34 @@ final class GpuiView extends SurfaceView implements SurfaceHolder.Callback {
             default:
                 return EditorInfo.IME_ACTION_NONE | EditorInfo.IME_FLAG_NO_ENTER_ACTION;
         }
+    }
+
+    /** Pastes an image another application shares, then runs {@code done}. */
+    private void pasteImage(Uri uri, Runnable done) {
+        Context context = getContext();
+        new Thread(
+                        () -> {
+                            try {
+                                File dir = new File(context.getCacheDir(), "pasted");
+                                File copy = Content.copy(context, uri, dir, MAX_PASTED_BYTES);
+                                post(() -> nativePasteFile(copy.getPath()));
+                            } catch (IOException e) {
+                                Log.w("gpui", "image not pasted", e);
+                            } finally {
+                                done.run();
+                            }
+                        })
+                .start();
+    }
+
+    /** The image in the clipboard, if that is what it holds. */
+    private Uri copiedImage() {
+        ClipData clip = getContext().getSystemService(ClipboardManager.class).getPrimaryClip();
+        boolean image =
+                clip != null
+                        && clip.getItemCount() > 0
+                        && clip.getDescription().hasMimeType("image/*");
+        return image ? clip.getItemAt(0).getUri() : null;
     }
 
     /** Applies the keyboard's edits to {@link #editable}, then hands the result to GPUI. */
@@ -434,9 +481,28 @@ final class GpuiView extends SurfaceView implements SurfaceHolder.Callback {
             } else if (id == android.R.id.copy) {
                 return control(KeyEvent.KEYCODE_C);
             } else if (id == android.R.id.paste || id == android.R.id.pasteAsPlainText) {
+                Uri image = copiedImage();
+                if (image != null) {
+                    pasteImage(image, () -> {});
+                    return true;
+                }
                 return control(KeyEvent.KEYCODE_V);
             }
             return false;
+        }
+
+        @Override
+        public boolean commitContent(InputContentInfo content, int flags, Bundle options) {
+            if ((flags & InputConnection.INPUT_CONTENT_GRANT_READ_URI_PERMISSION) != 0) {
+                try {
+                    content.requestPermission();
+                } catch (RuntimeException e) {
+                    Log.w("gpui", "image not given by the keyboard", e);
+                    return false;
+                }
+            }
+            pasteImage(content.getContentUri(), content::releasePermission);
+            return true;
         }
 
         private boolean control(int code) {

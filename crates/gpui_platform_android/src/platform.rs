@@ -11,11 +11,11 @@ use anyhow::{Result, anyhow};
 use futures::channel::oneshot;
 use gpui::{
     Action, ActivityGuard, AnyWindowHandle, AppLifecyclePhase, BackgroundExecutor, Bounds,
-    ClipboardItem, CursorStyle, DisplayId, DummyKeyboardMapper, ForegroundExecutor, GestureTuning,
-    Keymap, Menu, MenuItem, OperatingSystem, PathPromptOptions, Pixels, Platform, PlatformDisplay,
-    PlatformGestures, PlatformInfo, PlatformKeyboardLayout, PlatformKeyboardMapper, PlatformTarget,
-    PlatformTextSystem, PlatformWindow, Point, ScrollPhysics, Task, ThermalState, WindowAppearance,
-    WindowInsets, WindowParams, px, size,
+    ClipboardEntry, ClipboardItem, CursorStyle, DisplayId, DummyKeyboardMapper, ExternalPaths,
+    ForegroundExecutor, GestureTuning, Keymap, Menu, MenuItem, OperatingSystem, PathPromptOptions,
+    Pixels, Platform, PlatformDisplay, PlatformGestures, PlatformInfo, PlatformKeyboardLayout,
+    PlatformKeyboardMapper, PlatformTarget, PlatformTextSystem, PlatformWindow, Point,
+    ScrollPhysics, Task, ThermalState, WindowAppearance, WindowInsets, WindowParams, px, size,
 };
 use gpui_renderer_wgpu::{CosmicTextSystem, GpuContext};
 
@@ -47,6 +47,8 @@ pub(crate) struct Shared {
     pub(crate) lifecycle: RefCell<Option<Box<dyn FnMut(AppLifecyclePhase)>>>,
     pub(crate) memory_warning: RefCell<Option<Box<dyn FnMut()>>>,
     pub(crate) text_scale: RefCell<Option<Box<dyn FnMut()>>>,
+    /// The file being pasted: the clipboard, while its paste key runs.
+    pub(crate) pasted: RefCell<Option<PathBuf>>,
 }
 
 thread_local! {
@@ -66,6 +68,7 @@ thread_local! {
         lifecycle: RefCell::default(),
         memory_warning: RefCell::default(),
         text_scale: RefCell::default(),
+        pasted: RefCell::default(),
     });
 }
 
@@ -379,6 +382,12 @@ impl Platform for AndroidPlatform {
 
     // shortcut: text only, add images with the app's attachments
     fn read_from_clipboard(&self) -> Option<ClipboardItem> {
+        if let Some(path) = self.shared.pasted.borrow().clone() {
+            let paths = ExternalPaths([path].into_iter().collect());
+            return Some(ClipboardItem {
+                entries: vec![ClipboardEntry::ExternalPaths(paths)],
+            });
+        }
         bridge::read_clipboard().map(ClipboardItem::new_string)
     }
 

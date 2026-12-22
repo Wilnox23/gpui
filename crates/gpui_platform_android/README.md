@@ -30,4 +30,4 @@ keyboard). The back button arrives as a key named `back`; unhandled, it leaves t
 
 ## Not done yet
 
-File pickers, images in the clipboard, notifications, credentials, a second window, mice.
+File pickers, copying images, notifications, credentials, a second window, mice.
