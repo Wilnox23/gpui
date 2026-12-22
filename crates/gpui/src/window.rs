@@ -9109,6 +9109,12 @@ impl Window {
         }
     }
 
+    /// Whether a container moved with the touch pan being dispatched. A listener painted before the
+    /// containers hears of the pan after them, and can take the ones they leave (a drawer, a page).
+    pub fn touch_scroll_used(&self) -> bool {
+        self.touch_scroll_used
+    }
+
     /// The container at `bounds` moved with the touch pan being dispatched.
     pub(crate) fn touch_scrolled(&mut self, bounds: Bounds<Pixels>) {
         self.touch_scroll_used = true;
