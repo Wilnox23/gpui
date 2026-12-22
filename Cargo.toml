@@ -5,6 +5,7 @@ members = [
     "crates/gpui",
     "crates/gpui_macros",
     "crates/gpui_platform",
+    "crates/gpui_platform_android",
     "crates/gpui_platform_apple",
     "crates/gpui_platform_linux",
     "crates/gpui_platform_macos",
@@ -29,6 +30,7 @@ bench_metrics = { path = "crates/bench_metrics" , package = "gpui_bench_metrics"
 derive_refineable = { path = "crates/refineable/derive_refineable" , package = "gpui_derive_refineable", version = "=0.3.0" }
 gpui = { path = "crates/gpui", default-features = false , package = "gpui", version = "=0.3.0" }
 gpui_macros = { path = "crates/gpui_macros" , package = "gpui-macros", version = "=0.3.0" }
+gpui_platform_android = { path = "crates/gpui_platform_android" , package = "gpui_platform_android", version = "=0.3.0" }
 gpui_platform_apple = { path = "crates/gpui_platform_apple" , package = "gpui_platform_apple", version = "=0.3.0" }
 gpui_platform_linux = { path = "crates/gpui_platform_linux", default-features = false , package = "gpui_platform_linux", version = "=0.3.0" }
 gpui_platform_macos = { path = "crates/gpui_platform_macos", default-features = false , package = "gpui_platform_macos", version = "=0.3.0" }

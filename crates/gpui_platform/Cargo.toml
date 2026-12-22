@@ -83,5 +83,8 @@ gpui = { workspace = true, features = ["windows-manifest"] }
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
 gpui_platform_linux.workspace = true
 
+[target.'cfg(target_os = "android")'.dependencies]
+gpui_platform_android.workspace = true
+
 [target.'cfg(target_os = "linux")'.dependencies]
 gpui_renderer_wgpu = { workspace = true, optional = true }

@@ -17,7 +17,11 @@ pub(crate) struct SystemFonts {
 impl SystemFonts {
     /// A font system with an empty database, and the installed fonts it would have held.
     pub(crate) fn split() -> (FontSystem, Self) {
-        let (locale, catalog) = FontSystem::new().into_locale_and_db();
+        #[cfg_attr(not(target_os = "android"), allow(unused_mut))]
+        let (locale, mut catalog) = FontSystem::new().into_locale_and_db();
+        // fontdb knows no font directory on Android
+        #[cfg(target_os = "android")]
+        catalog.load_fonts_dir("/system/fonts");
         let font_system = FontSystem::new_with_locale_and_db(locale, Database::new());
         let fonts = Self {
             catalog,
@@ -121,7 +125,54 @@ mod fontconfig {
     }
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+/// The same question to Android's own font matcher, which gives a single answer.
+#[cfg(target_os = "android")]
+mod fontconfig {
+    use std::{
+        ffi::{CStr, OsStr, c_char, c_void},
+        os::unix::ffi::OsStrExt as _,
+        path::Path,
+    };
+
+    #[link(name = "android")]
+    unsafe extern "C" {
+        fn AFontMatcher_create() -> *mut c_void;
+        fn AFontMatcher_destroy(matcher: *mut c_void);
+        fn AFontMatcher_match(
+            matcher: *const c_void,
+            family: *const c_char,
+            text: *const u16,
+            length: u32,
+            run_length: *mut u32,
+        ) -> *mut c_void;
+        fn AFont_getFontFilePath(font: *const c_void) -> *const c_char;
+        fn AFont_getCollectionIndex(font: *const c_void) -> usize;
+        fn AFont_close(font: *mut c_void);
+    }
+
+    pub(super) fn fonts_with(ch: char, mut pick: impl FnMut(&Path, u32) -> bool) {
+        let mut buffer = [0; 2];
+        let text = ch.encode_utf16(&mut buffer);
+        // SAFETY: the matcher and the font, neither ever null, are released once, and the path
+        // belongs to the font.
+        unsafe {
+            let matcher = AFontMatcher_create();
+            let font = AFontMatcher_match(
+                matcher,
+                c"sans-serif".as_ptr(),
+                text.as_ptr(),
+                text.len() as u32,
+                std::ptr::null_mut(),
+            );
+            AFontMatcher_destroy(matcher);
+            let path = OsStr::from_bytes(CStr::from_ptr(AFont_getFontFilePath(font)).to_bytes());
+            pick(Path::new(path), AFont_getCollectionIndex(font) as u32);
+            AFont_close(font);
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "android")))]
 mod fontconfig {
     pub(super) fn fonts_with(_: char, _: impl FnMut(&std::path::Path, u32) -> bool) {}
 }

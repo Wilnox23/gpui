@@ -34,7 +34,8 @@ pub fn current_platform(headless: bool) -> Rc<dyn Platform> {
         target_os = "linux",
         target_os = "freebsd",
         target_os = "macos",
-        target_os = "windows"
+        target_os = "windows",
+        target_os = "android"
     )))]
     compile_error!("this fork carries no backend for this platform yet");
 
@@ -54,6 +55,15 @@ pub fn current_platform(headless: bool) -> Rc<dyn Platform> {
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     {
         gpui_platform_linux::current_platform(headless)
+    }
+
+    #[cfg(target_os = "android")]
+    {
+        let _ = headless;
+        Rc::new(
+            gpui_platform_android::AndroidPlatform::new()
+                .expect("failed to initialize the Android platform"),
+        )
     }
 }
 

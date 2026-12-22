@@ -276,7 +276,8 @@ impl TextSystem {
                 font("Cantarell"),    // Gnome
                 font("Noto Sans"),    // KDE
                 font("DejaVu Sans"),
-                font("Arial"), // macOS, Windows
+                font("Roboto"), // Android
+                font("Arial"),  // macOS, Windows
             ],
             font_generation: Arc::default(),
             missing_glyph_reporter: Arc::new(MissingGlyphReporter {
